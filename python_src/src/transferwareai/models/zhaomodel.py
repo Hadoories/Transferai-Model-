@@ -2,7 +2,7 @@
 import logging
 from abc import ABCMeta, abstractmethod
 from pathlib import Path
-from typing import Optional, Callable, Type, TypeVar, Tuple
+from typing import Optional, Callable, Type, TypeVar
 
 from PIL.Image import Image
 import annoy
@@ -22,6 +22,7 @@ from .generic import GenericValidator
 from .utils import create_test_train_split
 from ..data.dataset import CacheDataset
 from ..config import settings
+import logging
 
 
 class EmbeddingsModelImplementation(metaclass=ABCMeta):
@@ -451,13 +452,12 @@ class ZhaoModel(Model):
     """
 
     def __init__(
-        self, resource_dir: Path, device, implementation_class: Type[T], annoy_metric: str = "euclidean"
+        self, resource_dir: Path, device, implementation_class: Type[T]
     ) -> None:
         super().__init__()
         self.resource_dir = resource_dir
         self.device = device
         self._implementation_class = implementation_class
-        self._annoy_metric = annoy_metric
 
         # All paths to resources
         idx_path = self.resource_dir.joinpath("zhao_index.ann").absolute()
@@ -475,8 +475,22 @@ class ZhaoModel(Model):
         )
 
         logging.debug(f"Loading annoy index")
-        self.index = annoy.AnnoyIndex(self.model.embedding_size(), metric=self._annoy_metric)
-        self.index.load(str(idx_path))
+        dim = self.model.embedding_size()
+        # Try euclidean first, then angular as a fallback
+        last_err: Exception | None = None
+        for metric in ["euclidean", "angular"]:
+            try:
+                idx = annoy.AnnoyIndex(dim, metric=metric)
+                if idx.load(str(idx_path)):
+                    self.index = idx
+                    logging.debug(f"Loaded Annoy index with dim={dim} metric={metric}")
+                    break
+            except Exception as e:
+                last_err = e
+                continue
+        else:
+            # No metric worked; raise previous error for visibility
+            raise last_err if last_err else RuntimeError("Failed to load Annoy index")
 
     def query(self, image: Tensor | Image, top_k: int = 10) -> list[ImageMatch]:
         with torch.no_grad():
@@ -804,8 +818,8 @@ class EmbeddingsValidator(GenericValidator):
 class ZhaoModelFactory(AbstractModelFactory):
     def __init__(self, resource_path: Path, device: str):
         super().__init__(resource_path)
-        # Choose backend and metric to match the Annoy index on disk
-        self._implementation_class, self._annoy_metric = self._detect_backend(resource_path)
+        # Select implementation that matches the Annoy index on disk
+        self._implementation_class = self._detect_backend(resource_path)
         self._device = device
 
     def get_model(self) -> ZhaoModel:
@@ -813,7 +827,6 @@ class ZhaoModelFactory(AbstractModelFactory):
             self._resource_path,
             self._device,
             self._implementation_class,
-            self._annoy_metric,
         )
 
     def get_trainer(self) -> ZhaoTrainer:
@@ -824,31 +837,25 @@ class ZhaoModelFactory(AbstractModelFactory):
     def get_validator(self) -> EmbeddingsValidator:
         return EmbeddingsValidator(self._device)
 
-    def _detect_backend(self, resource_path: Path) -> Tuple[Type[T], str]:
-        """Detect which embedding backend and metric to use by probing the Annoy index.
-        Tries common dimensions and both euclidean and angular metrics.
+    def _detect_backend(self, resource_path: Path) -> Type[T]:
+        """Probe the saved Annoy index to pick a matching embedding size.
+        Tries ConvNeXt(768), ResNet(2048), VGG(4096) in that order.
         """
         idx_path = resource_path.joinpath("zhao_index.ann").absolute()
-
-        # Probe likely dimensions → backend
         candidates: list[tuple[int, Type[T]]] = [
             (768, ConvnextModel),
             (2048, ResNetModel),
             (4096, ZhaoVGGModel),
         ]
-        metrics = ["euclidean", "angular", "dot"]
 
         for dim, impl in candidates:
-            for metric in metrics:
-                try:
-                    test_index = annoy.AnnoyIndex(dim, metric=metric)
-                    ok = test_index.load(str(idx_path))
-                    if ok:
-                        logging.debug(f"Detected Annoy index dim={dim} metric={metric}; selecting {impl.__name__}")
-                        return impl, metric
-                except Exception:
-                    # try next combination
-                    continue
+            try:
+                test = annoy.AnnoyIndex(dim, metric="euclidean")
+                if test.load(str(idx_path)):
+                    logging.debug(f"Detected Annoy index dimension {dim}; using {impl.__name__}")
+                    return impl
+            except Exception:
+                continue
 
-        logging.warning("Could not detect Annoy index; defaulting to ConvNeXt (768-d, euclidean)")
-        return ConvnextModel, "euclidean"
+        logging.warning("Could not detect Annoy index dimension; defaulting to ConvNeXt (768)")
+        return ConvnextModel
