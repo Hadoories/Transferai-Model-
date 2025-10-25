@@ -171,11 +171,25 @@ class ApiCache:
                         else:
                             tag = "pattern"
                         images.append({"url": url, "tags": tag})
+                    # Normalize category field into expected struct list with name
+                    cat_value = p.get("category")
+                    if isinstance(cat_value, list) and len(cat_value) > 0:
+                        first = cat_value[0]
+                        if isinstance(first, dict):
+                            cat_name = str(first.get("name", "pattern"))
+                        else:
+                            cat_name = str(first)
+                    elif isinstance(cat_value, str):
+                        cat_name = cat_value
+                    else:
+                        cat_name = "pattern"
+
                     normalized.append(
                         {
                             "id": p.get("id"),
                             "name": p.get("name"),
                             "url": p.get("url"),
+                            "category": [{"name": cat_name}],
                             "images": images,
                         }
                     )
