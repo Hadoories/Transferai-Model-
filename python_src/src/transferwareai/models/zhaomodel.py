@@ -804,7 +804,8 @@ class ZhaoModelFactory(AbstractModelFactory):
     def __init__(self, resource_path: Path, device: str):
         super().__init__(resource_path)
         # Underlying torch class wrapper used, allows for swapping model backends
-        self._implementation_class = ConvnextModel
+        # Use VGG backend to match 4096-dim embeddings of the shipped Annoy index
+        self._implementation_class = ZhaoVGGModel
         self._device = device
 
     def get_model(self) -> ZhaoModel:
