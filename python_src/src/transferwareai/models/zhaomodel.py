@@ -2,7 +2,7 @@
 import logging
 from abc import ABCMeta, abstractmethod
 from pathlib import Path
-from typing import Optional, Callable, Type, TypeVar
+from typing import Optional, Callable, Type, TypeVar, Tuple
 
 from PIL.Image import Image
 import annoy
@@ -451,12 +451,13 @@ class ZhaoModel(Model):
     """
 
     def __init__(
-        self, resource_dir: Path, device, implementation_class: Type[T]
+        self, resource_dir: Path, device, implementation_class: Type[T], annoy_metric: str = "euclidean"
     ) -> None:
         super().__init__()
         self.resource_dir = resource_dir
         self.device = device
         self._implementation_class = implementation_class
+        self._annoy_metric = annoy_metric
 
         # All paths to resources
         idx_path = self.resource_dir.joinpath("zhao_index.ann").absolute()
@@ -474,7 +475,7 @@ class ZhaoModel(Model):
         )
 
         logging.debug(f"Loading annoy index")
-        self.index = annoy.AnnoyIndex(self.model.embedding_size(), metric="euclidean")
+        self.index = annoy.AnnoyIndex(self.model.embedding_size(), metric=self._annoy_metric)
         self.index.load(str(idx_path))
 
     def query(self, image: Tensor | Image, top_k: int = 10) -> list[ImageMatch]:
@@ -803,8 +804,8 @@ class EmbeddingsValidator(GenericValidator):
 class ZhaoModelFactory(AbstractModelFactory):
     def __init__(self, resource_path: Path, device: str):
         super().__init__(resource_path)
-        # Choose backend to match the Annoy index dimension on disk
-        self._implementation_class = self._detect_backend(resource_path)
+        # Choose backend and metric to match the Annoy index on disk
+        self._implementation_class, self._annoy_metric = self._detect_backend(resource_path)
         self._device = device
 
     def get_model(self) -> ZhaoModel:
@@ -812,6 +813,7 @@ class ZhaoModelFactory(AbstractModelFactory):
             self._resource_path,
             self._device,
             self._implementation_class,
+            self._annoy_metric,
         )
 
     def get_trainer(self) -> ZhaoTrainer:
@@ -822,9 +824,9 @@ class ZhaoModelFactory(AbstractModelFactory):
     def get_validator(self) -> EmbeddingsValidator:
         return EmbeddingsValidator(self._device)
 
-    def _detect_backend(self, resource_path: Path) -> Type[T]:
-        """Detect which embedding backend to use by probing the Annoy index dimension.
-        Falls back to ConvNeXt (768-d) if detection fails.
+    def _detect_backend(self, resource_path: Path) -> Tuple[Type[T], str]:
+        """Detect which embedding backend and metric to use by probing the Annoy index.
+        Tries common dimensions and both euclidean and angular metrics.
         """
         idx_path = resource_path.joinpath("zhao_index.ann").absolute()
 
@@ -834,16 +836,19 @@ class ZhaoModelFactory(AbstractModelFactory):
             (2048, ResNetModel),
             (4096, ZhaoVGGModel),
         ]
+        metrics = ["euclidean", "angular", "dot"]
 
         for dim, impl in candidates:
-            try:
-                test_index = annoy.AnnoyIndex(dim, metric="euclidean")
-                if test_index.load(str(idx_path)):
-                    logging.debug(f"Detected Annoy index dim={dim}; selecting {impl.__name__}")
-                    return impl
-            except Exception:
-                # try next
-                pass
+            for metric in metrics:
+                try:
+                    test_index = annoy.AnnoyIndex(dim, metric=metric)
+                    ok = test_index.load(str(idx_path))
+                    if ok:
+                        logging.debug(f"Detected Annoy index dim={dim} metric={metric}; selecting {impl.__name__}")
+                        return impl, metric
+                except Exception:
+                    # try next combination
+                    continue
 
-        logging.warning("Could not detect Annoy index dimension; defaulting to ConvNeXt (768-d)")
-        return ConvnextModel
+        logging.warning("Could not detect Annoy index; defaulting to ConvNeXt (768-d, euclidean)")
+        return ConvnextModel, "euclidean"
