@@ -128,12 +128,15 @@ class ApiCache:
     @staticmethod
     def _requires_update(cache_file: Path) -> bool:
         if cache_file.exists():
-            # Scan full file to infer nested fields to avoid schema drift errors
-            df = pl.read_json(cache_file, infer_schema_length=None)
-            max_id_cache = df["id"].max()
-            max_id_now = ApiCache.get_api_page(1)[0]["id"]
-
-            return max_id_cache < max_id_now
+            try:
+                # Scan full file to infer nested fields to avoid schema drift errors
+                df = pl.read_json(cache_file, infer_schema_length=None)
+                max_id_cache = df["id"].max()
+                max_id_now = ApiCache.get_api_page(1)[0]["id"]
+                return max_id_cache < max_id_now
+            except Exception:
+                # If schema cannot be inferred (API changed), force an update
+                return True
         else:
             return True
 
@@ -153,6 +156,33 @@ class ApiCache:
             # Get patterns JSON
             patterns = runner.run_until_complete(ApiCache.get_api_pages_async())
 
+            # Normalize schema to only fields we use and stabilize nested structs
+            def normalize_patterns(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                normalized: list[dict[str, Any]] = []
+                for p in rows:
+                    images = []
+                    for im in p.get("images", []) or []:
+                        url = im.get("url")
+                        tags_field = im.get("tags")
+                        if isinstance(tags_field, list) and len(tags_field) > 0:
+                            tag = str(tags_field[0])
+                        elif isinstance(tags_field, str):
+                            tag = tags_field
+                        else:
+                            tag = "pattern"
+                        images.append({"url": url, "tags": tag})
+                    normalized.append(
+                        {
+                            "id": p.get("id"),
+                            "name": p.get("name"),
+                            "url": p.get("url"),
+                            "images": images,
+                        }
+                    )
+                return normalized
+
+            patterns = normalize_patterns(patterns)
+
             if not _directory.exists():
                 os.makedirs(_directory)
 
@@ -161,7 +191,13 @@ class ApiCache:
                 buffer.write(json.dumps(patterns, indent=2))
 
         # Read full file to accommodate newly added fields in the upstream API
-        df = pl.read_json(_cache_file, infer_schema_length=None)
+        # If schema still fails, fall back to Python JSON + from_dicts
+        try:
+            df = pl.read_json(_cache_file, infer_schema_length=None)
+        except Exception:
+            with open(_cache_file, "r") as f:
+                data = json.load(f)
+            df = pl.from_dicts(data)
 
         logging.info(f"Loaded cache with {len(df)} patterns")
 
