@@ -1,7 +1,7 @@
 FROM node as build
 
-# Allow for compose files to configure the final domain
-ARG QUERY_URL=http://0.0.0.0:80/api
+# Allow for compose files to configure the final domain (default to relative path)
+ARG QUERY_URL=/api
 ENV REACT_APP_QUERY_BASE=$QUERY_URL
 
 # Copy webapp

@@ -20,7 +20,8 @@ function UploadPage() {
   const navigate = useNavigate();
 
   // Base url for the query API
-  const base_url = process.env.REACT_APP_QUERY_BASE;
+  // Default to "/api" if the env var is not set
+  const base_url = process.env.REACT_APP_QUERY_BASE || "/api";
 
   // Pattern type selection (whole, border, center)
   const [patternType, setPatternType] = useState("whole pattern");
