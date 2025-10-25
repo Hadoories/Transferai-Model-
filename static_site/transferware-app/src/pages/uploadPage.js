@@ -118,10 +118,21 @@ function UploadPage() {
   };
 
   const handleCancel = () => {
+    // Revoke object URL to free memory if we created one
+    if (imagePreviewUrl) {
+      try {
+        URL.revokeObjectURL(imagePreviewUrl);
+      } catch (_) {
+        // Ignore; safe fallback if browser doesn't support revoke
+      }
+    }
+
     setSelectedFile(null);
     setUploadedFileName("");
     setFileSize("");
     setImagePreviewUrl(null);
+    setImageUrl("");
+    setErrorMessage("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
