@@ -16,4 +16,6 @@ RUN npm run build
 
 FROM nginx
 COPY --from=build /static_site/transferware-app/build /usr/share/nginx/html
-EXPOSE 8080
+# Replace default server config to enable SPA routing fallback
+COPY static_site/nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 80
