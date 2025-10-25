@@ -803,9 +803,8 @@ class EmbeddingsValidator(GenericValidator):
 class ZhaoModelFactory(AbstractModelFactory):
     def __init__(self, resource_path: Path, device: str):
         super().__init__(resource_path)
-        # Underlying torch class wrapper used, allows for swapping model backends
-        # Use VGG backend to match 4096-dim embeddings of the shipped Annoy index
-        self._implementation_class = ZhaoVGGModel
+        # Choose backend to match the Annoy index dimension on disk
+        self._implementation_class = self._detect_backend(resource_path)
         self._device = device
 
     def get_model(self) -> ZhaoModel:
@@ -822,3 +821,29 @@ class ZhaoModelFactory(AbstractModelFactory):
 
     def get_validator(self) -> EmbeddingsValidator:
         return EmbeddingsValidator(self._device)
+
+    def _detect_backend(self, resource_path: Path) -> Type[T]:
+        """Detect which embedding backend to use by probing the Annoy index dimension.
+        Falls back to ConvNeXt (768-d) if detection fails.
+        """
+        idx_path = resource_path.joinpath("zhao_index.ann").absolute()
+
+        # Probe likely dimensions → backend
+        candidates: list[tuple[int, Type[T]]] = [
+            (768, ConvnextModel),
+            (2048, ResNetModel),
+            (4096, ZhaoVGGModel),
+        ]
+
+        for dim, impl in candidates:
+            try:
+                test_index = annoy.AnnoyIndex(dim, metric="euclidean")
+                if test_index.load(str(idx_path)):
+                    logging.debug(f"Detected Annoy index dim={dim}; selecting {impl.__name__}")
+                    return impl
+            except Exception:
+                # try next
+                pass
+
+        logging.warning("Could not detect Annoy index dimension; defaulting to ConvNeXt (768-d)")
+        return ConvnextModel
