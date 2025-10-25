@@ -9,6 +9,7 @@ services:
       - "C:/Users/Haidar/Desktop/transferware.ai-main - Copy/python_src/scratch:/python_src/scratch"
     environment:
       - "TRANSFERWARE_QUERY.TORCH_DEVICE=cpu" # TODO with the nvidia runtime this can be cuda
+      - "TRANSFERWARE_UPDATE_CACHE=false" # Skip heavy cache updates at startup
     deploy:
       replicas: 2
     depends_on:
