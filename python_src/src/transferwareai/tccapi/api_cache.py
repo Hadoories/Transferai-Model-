@@ -128,7 +128,8 @@ class ApiCache:
     @staticmethod
     def _requires_update(cache_file: Path) -> bool:
         if cache_file.exists():
-            df = pl.read_json(cache_file)
+            # Scan full file to infer nested fields to avoid schema drift errors
+            df = pl.read_json(cache_file, infer_schema_length=None)
             max_id_cache = df["id"].max()
             max_id_now = ApiCache.get_api_page(1)[0]["id"]
 
@@ -159,7 +160,8 @@ class ApiCache:
             with open(_cache_file, "w") as buffer:
                 buffer.write(json.dumps(patterns, indent=2))
 
-        df = pl.read_json(_cache_file)
+        # Read full file to accommodate newly added fields in the upstream API
+        df = pl.read_json(_cache_file, infer_schema_length=None)
 
         logging.info(f"Loaded cache with {len(df)} patterns")
 
