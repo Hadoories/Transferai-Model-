@@ -143,6 +143,14 @@ function UploadPage() {
       const formData = new FormData();
       formData.append("file", selectedFile);
 
+      const withTimeout = (promise, ms = 15000) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("timeout")), ms)
+          ),
+        ]);
+
       try {
         const response = await fetch(`${base_url}/query`, {
           method: "POST",
@@ -151,40 +159,52 @@ function UploadPage() {
 
         const queryResults = await response.json();
 
-        const patternFetchPromises = queryResults.map(async (result) => {
-          const patternResponse = await fetch(
-            `${base_url}/pattern/${result.id}`
-          );
-          const patternData = await patternResponse.json();
-          return {
-            id: result.id,
-            confidence: result.confidence,
-            pattern_name: patternData.pattern_name,
-            tcc_url: patternData.tcc_url,
-          };
-        });
+        const patternFetchPromises = queryResults.map(async (result) =>
+          withTimeout(
+            (async () => {
+              const patternResponse = await fetch(
+                `${base_url}/pattern/${result.id}`
+              );
+              const patternData = await patternResponse.json();
+              return {
+                id: result.id,
+                confidence: result.confidence,
+                pattern_name: patternData.pattern_name,
+                tcc_url: patternData.tcc_url,
+              };
+            })()
+          )
+        );
 
-        const combinedResults = await Promise.all(patternFetchPromises);
+        const combinedSettled = await Promise.allSettled(patternFetchPromises);
+        const combinedResults = combinedSettled.map((r, i) =>
+          r.status === "fulfilled"
+            ? r.value
+            : {
+                id: queryResults[i].id,
+                confidence: queryResults[i].confidence,
+                pattern_name: "Unknown",
+                tcc_url: "#",
+              }
+        );
 
-        const patternImagePromises = combinedResults.map(async (pattern) => {
-          try {
-            const imageUrlResponse = await fetch(
-              `${base_url}/pattern/image/${pattern.id}`
-            );
-            if (!imageUrlResponse.ok) throw new Error("Failed to load image");
-            const imageUrl = await imageUrlResponse.url;
-            return {
-              ...pattern,
-              imageUrl: imageUrl,
-            };
-          } catch {
-            return {
-              ...pattern,
-              imageUrl:
-                "https://cdn.vectorstock.com/i/500p/36/49/no-image-symbol-missing-available-icon-gallery-vector-43193649.jpg",
-            };
-          }
-        });
+        const patternImagePromises = combinedResults.map(async (pattern) =>
+          withTimeout(
+            (async () => {
+              const imageUrlResponse = await fetch(
+                `${base_url}/pattern/image/${pattern.id}`
+              );
+              if (!imageUrlResponse.ok)
+                throw new Error("Failed to load image");
+              const imageUrl = imageUrlResponse.url;
+              return { ...pattern, imageUrl };
+            })()
+          ).catch(() => ({
+            ...pattern,
+            imageUrl:
+              "https://cdn.vectorstock.com/i/500p/36/49/no-image-symbol-missing-available-icon-gallery-vector-43193649.jpg",
+          }))
+        );
 
         const finalResults = await Promise.all(patternImagePromises);
         setData(finalResults);
