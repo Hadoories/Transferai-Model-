@@ -83,9 +83,16 @@ async def query_model(
 
 
 @app.get("/pattern/image/{id}")
-async def get_image_for_id(id: int, api: Annotated[ApiCache, Depends(get_api)]):
-    """Gets the main image for a pattern ID."""
-    p = api.get_image_file_path_for_tag(id, "pattern")
+async def get_image_for_id(
+    id: int,
+    api: Annotated[ApiCache, Depends(get_api)],
+    tag: str | None = None,
+):
+    """Gets the image for a pattern ID. Optional query param 'tag' chooses which image variant to return.
+    Defaults to 'pattern'. Common tags include: 'pattern' (whole), 'border', 'center'.
+    """
+    t = (tag or "pattern").lower()
+    p = api.get_image_file_path_for_tag(id, t)
     return FileResponse(p)
 
 

@@ -188,11 +188,17 @@ function UploadPage() {
               }
         );
 
+        const tagParam = (patternType || "whole pattern").includes("border")
+          ? "border"
+          : (patternType || "").includes("center")
+          ? "center"
+          : "pattern";
+
         const patternImagePromises = combinedResults.map(async (pattern) =>
           withTimeout(
             (async () => {
               const imageUrlResponse = await fetch(
-                `${base_url}/pattern/image/${pattern.id}`
+                `${base_url}/pattern/image/${pattern.id}?tag=${encodeURIComponent(tagParam)}`
               );
               if (!imageUrlResponse.ok)
                 throw new Error("Failed to load image");
