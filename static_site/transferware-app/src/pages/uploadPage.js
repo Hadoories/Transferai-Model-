@@ -22,6 +22,9 @@ function UploadPage() {
   // Base url for the query API
   const base_url = process.env.REACT_APP_QUERY_BASE;
 
+  // Pattern type selection (whole, border, center)
+  const [patternType, setPatternType] = useState("whole pattern");
+
   const handleFileChange = async (file) => {
     if (
       file &&
@@ -276,6 +279,19 @@ function UploadPage() {
               >
                 Cancel
               </button>
+              <div className="hidden sm:flex items-center space-x-2">
+                <span className="text-gray-600">Search:</span>
+                <select
+                  value={patternType}
+                  onChange={(e) => setPatternType(e.target.value)}
+                  className="border border-gray-300 rounded px-2 py-2 text-sm"
+                  title="Pattern search type"
+                >
+                  <option value="whole pattern">whole pattern</option>
+                  <option value="border">border</option>
+                  <option value="center">center</option>
+                </select>
+              </div>
               <button
                 className={`bg-black text-white font-semibold px-4 py-2 rounded-md ${
                   selectedFile ? "" : "bg-opacity-70 cursor-not-allowed"
