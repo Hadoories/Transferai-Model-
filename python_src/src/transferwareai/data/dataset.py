@@ -43,7 +43,9 @@ class CacheDataset(Dataset):
 
         def map_to_paths(row: tuple):
             id, tag = row
-            return id, str(self._cache.get_image_file_path_for_tag(id, tag).absolute())
+            # Default missing/empty tags to 'pattern' to avoid NoneType errors
+            safe_tag = tag or "pattern"
+            return id, str(self._cache.get_image_file_path_for_tag(id, safe_tag).absolute())
 
         # IDs to category and each image file per id
         self._image_paths = (

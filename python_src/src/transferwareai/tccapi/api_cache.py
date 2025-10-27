@@ -215,6 +215,21 @@ class ApiCache:
 
         logging.info(f"Loaded cache with {len(df)} patterns")
 
+        # Ensure expected columns exist even if using an older cache schema
+        # Add a default 'category' column if missing, shaped as a list of struct with a 'name' field
+        if "category" not in df.columns:
+            try:
+                df = df.with_columns(
+                    pl.lit([{"name": "pattern"}]).alias("category")
+                )
+            except Exception:
+                # Last-resort: create a Python list-of-dicts column via from_dicts if polars inference fails
+                data = df.to_dicts()
+                for row in data:
+                    if "category" not in row:
+                        row["category"] = [{"name": "pattern"}]
+                df = pl.from_dicts(data)
+
         # Early return if not updating
         if no_update:
             return ApiCache(directory, df)
@@ -294,7 +309,7 @@ class ApiCache:
 
     def get_image_file_path_for_tag(self, pattern_id, tag) -> Path:
         """Returns path to a specific image file given id and tag."""
-        tag = tag.replace("/", "_")
+        tag = (tag or "pattern").replace("/", "_")
         return self.get_image_path_for_id(pattern_id).joinpath(
             f"{pattern_id}-{tag}.jpg"
         )

@@ -1,6 +1,6 @@
 FROM node as build
 
-# Allow for compose files to configure the final domain (default to relative path)
+# Allow for compose files to configure the final domain. Default to relative path for browser.
 ARG QUERY_URL=/api
 ENV REACT_APP_QUERY_BASE=$QUERY_URL
 
@@ -15,7 +15,6 @@ RUN npm install
 RUN npm run build
 
 FROM nginx
-COPY --from=build /static_site/transferware-app/build /usr/share/nginx/html
-# Replace default server config to enable SPA routing fallback
 COPY static_site/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /static_site/transferware-app/build /usr/share/nginx/html
 EXPOSE 80
